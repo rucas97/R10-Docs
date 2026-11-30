@@ -5,7 +5,7 @@ import { createClient as createAdminClient } from '@supabase/supabase-js';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-async function getUserAndAdmin() {
+async function setup() {
   const supa = await createServerClient();
   const { data: { user } } = await supa.auth.getUser();
   if (!user) return { user: null, admin: null };
@@ -15,23 +15,24 @@ async function getUserAndAdmin() {
 
 export async function GET() {
   try {
-    const { user, admin } = await getUserAndAdmin();
+    const { user, admin } = await setup();
     if (!user || !admin) return NextResponse.json({ conversation: null, messages: [] });
 
-    const { data: conv } = await admin
-      .from('support_conversations')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('status', 'open')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const { data: conv } = await admin.from('support_conversations')
+      .select('*').eq('user_id', user.id).eq('status', 'open')
+      .order('created_at', { ascending: false }).limit(1).maybeSingle();
 
     if (!conv) return NextResponse.json({ conversation: null, messages: [] });
 
-    const { data: messages } = await admin
-      .from('support_messages')
-      .select('id, sender_type, content, created_at')
+    const now = new Date().toISOString();
+    await admin.from('support_messages')
+      .update({ delivered_at: now, read_at: now })
+      .eq('conversation_id', conv.id)
+      .eq('sender_type', 'admin')
+      .is('read_at', null);
+
+    const { data: messages } = await admin.from('support_messages')
+      .select('id, sender_type, content, created_at, delivered_at, read_at, attachment_url, attachment_name, attachment_type, attachment_size')
       .eq('conversation_id', conv.id)
       .order('created_at', { ascending: true });
 
@@ -43,43 +44,40 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { user, admin } = await getUserAndAdmin();
+    const { user, admin } = await setup();
     if (!user || !admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { content } = await req.json();
-    const text = String(content || '').trim();
-    if (!text) return NextResponse.json({ error: 'خالی' }, { status: 400 });
+    const body = await req.json();
+    const text = String(body.content || '').trim();
+    const attachmentUrl = body.attachment_url || body.url || null;
+    if (!text && !attachmentUrl) return NextResponse.json({ error: 'پیام خالی' }, { status: 400 });
 
-    let { data: conv } = await admin
-      .from('support_conversations')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('status', 'open')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    let { data: conv } = await admin.from('support_conversations')
+      .select('*').eq('user_id', user.id).eq('status', 'open')
+      .order('created_at', { ascending: false }).limit(1).maybeSingle();
 
     if (!conv) {
-      const { data: newConv, error: convErr } = await admin.from('support_conversations').insert({
-        user_id: user.id,
-        user_email: user.email ?? null,
-        user_phone: user.phone ?? null,
-        status: 'open',
+      const { data: newConv, error: e } = await admin.from('support_conversations').insert({
+        user_id: user.id, user_email: user.email ?? null, user_phone: user.phone ?? null, status: 'open',
       }).select().single();
-      if (convErr) return NextResponse.json({ error: convErr.message }, { status: 500 });
+      if (e) return NextResponse.json({ error: e.message }, { status: 500 });
       conv = newConv;
     }
 
-    const { data: msg, error: msgErr } = await admin.from('support_messages').insert({
+    const { data: msg, error: mErr } = await admin.from('support_messages').insert({
       conversation_id: conv.id,
       sender_type: 'user',
       content: text,
+      attachment_url: attachmentUrl,
+      attachment_name: body.attachment_name || body.name || null,
+      attachment_type: body.attachment_type || body.type || null,
+      attachment_size: body.attachment_size || body.size || null,
     }).select().single();
-    if (msgErr) return NextResponse.json({ error: msgErr.message }, { status: 500 });
+    if (mErr) return NextResponse.json({ error: mErr.message }, { status: 500 });
 
     await admin.from('support_conversations').update({
       last_message_at: new Date().toISOString(),
-      last_message_preview: text.slice(0, 120),
+      last_message_preview: text.slice(0, 120) || (body.attachment_name || 'پیوست'),
       unread_for_admin: true,
     }).eq('id', conv.id);
 

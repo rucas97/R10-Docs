@@ -24,6 +24,7 @@ export function LoginForm() {
   const [timer, setTimer] = useState(0);
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
   const inFlightRef = useRef(false);
+  const verifyInFlight = useRef(false);
 
   useEffect(() => {
     if (timer <= 0) return;
@@ -127,21 +128,38 @@ export function LoginForm() {
 
   const handleOtpChange = (index: number, value: string) => {
     if (!/^\d*$/.test(value)) return;
+    if (value.length > 1) {
+      const digits = value.replace(/\D/g, '').slice(0, 6).split('');
+      const filled = [...otp];
+      for (let i = 0; i < digits.length && index + i < 6; i++) filled[index + i] = digits[i];
+      setOtp(filled);
+      otpRefs.current[Math.min(index + digits.length, 5)]?.focus();
+      return;
+    }
     const next = [...otp];
     next[index] = value.slice(-1);
     setOtp(next);
     if (value && index < 5) otpRefs.current[index + 1]?.focus();
   };
 
+  const handleOtpPaste = (e: React.ClipboardEvent) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    const filled = pasted.split('').concat(Array(6 - pasted.length).fill(''));
+    setOtp(filled);
+    const focusIdx = Math.min(pasted.length, 5);
+    setTimeout(() => otpRefs.current[focusIdx]?.focus(), 10);
+  };
+
   const handleOtpKeyDown = (index: number, e: React.KeyboardEvent) => {
     if (e.key === 'Backspace' && !otp[index] && index > 0) otpRefs.current[index - 1]?.focus();
   };
 
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitOtp = async (code: string) => {
+    if (verifyInFlight.current) return;
+    verifyInFlight.current = true;
     setError(null);
-    const code = otp.join('');
-    if (code.length !== 6) { setError('کد ۶ رقمی را کامل وارد کنید.'); return; }
     setLoading(true);
     const { error } = await supabase.auth.verifyOtp({
       phone: formatPhone(phone),
@@ -149,10 +167,31 @@ export function LoginForm() {
       type: 'sms',
     });
     setLoading(false);
-    if (error) { setError(error.message); return; }
+    verifyInFlight.current = false;
+    if (error) {
+      setError(error.message);
+      setOtp(['', '', '', '', '', '']);
+      setTimeout(() => otpRefs.current[0]?.focus(), 100);
+      return;
+    }
     try { sessionStorage.removeItem(BALE_PHONE_KEY); sessionStorage.removeItem(BALE_TS_KEY); } catch {}
     router.push('/chat');
   };
+
+  const handleVerifyOtp = (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = otp.join('');
+    if (code.length !== 6) { setError('کد ۶ رقمی را کامل وارد کنید.'); return; }
+    submitOtp(code);
+  };
+
+  useEffect(() => {
+    if (step !== 'otp') return;
+    if (loading || verifyInFlight.current) return;
+    const code = otp.join('');
+    if (code.length === 6) submitOtp(code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [otp, step]);
 
   const signInWithGoogle = async () => {
     setLoading(true); setError(null);
@@ -253,6 +292,7 @@ export function LoginForm() {
                       type="tel" inputMode="numeric" maxLength={1} value={digit}
                       onChange={(e) => handleOtpChange(i, e.target.value)}
                       onKeyDown={(e) => handleOtpKeyDown(i, e)}
+                      onPaste={handleOtpPaste}
                       className="w-11 h-12 bg-surface-inputDark border border-neutral-700 text-white text-center text-lg font-bold rounded-lg outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500 transition"
                     />
                   ))}
