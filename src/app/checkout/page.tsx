@@ -1,7 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import { AppHeader } from '@/components/layout/AppHeader';
-import { AppFooter } from '@/components/layout/AppFooter';
 import { CheckoutClient } from './CheckoutClient';
 
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ plan?: string }> }) {
@@ -16,7 +15,6 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-10 flex flex-col">
         <CheckoutClient planId={plan || 'pro'} />
       </main>
-      <AppFooter />
-    </div>
+      </div>
   );
 }

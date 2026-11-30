@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Vazirmatn } from "next/font/google";
 import "./globals.css";
 import { Analytics } from "@vercel/analytics/react";
+import { SupportWidget } from "@/components/support/SupportWidget";
 
 const vazirmatn = Vazirmatn({
   subsets: ["arabic"],
@@ -52,6 +53,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col bg-neutral-50 dark:bg-[#0A0A0A] text-neutral-900 dark:text-neutral-100 selection:bg-gold-500 selection:text-black transition-colors duration-300">
         {children}
+        <SupportWidget />
         <Analytics />
       </body>
     </html>

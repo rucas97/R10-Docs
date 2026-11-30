@@ -2,7 +2,6 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { AppHeader } from '@/components/layout/AppHeader';
-import { AppFooter } from '@/components/layout/AppFooter';
 import { Check, X, MessageSquare, Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 
@@ -77,7 +76,6 @@ export function PricingClient({ email }: { email: string }) {
           </div>
         )}
       </main>
-      <AppFooter />
-    </div>
+      </div>
   );
 }

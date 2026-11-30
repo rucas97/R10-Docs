@@ -1,6 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
 import { AppHeader } from '@/components/layout/AppHeader';
-import { AppFooter } from '@/components/layout/AppFooter';
 import { PaymentResultClient } from './PaymentResultClient';
 
 export default async function PaymentResultPage({
@@ -21,7 +20,6 @@ export default async function PaymentResultPage({
       <main className="flex-1 w-full max-w-lg mx-auto px-4 py-10 flex flex-col justify-center">
         <PaymentResultClient status={status || 'failed'} tracking={tracking || ''} />
       </main>
-      <AppFooter />
-    </div>
+      </div>
   );
 }

@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import {
   Plus, MessageSquare, Loader2, Trash2, Pin, PinOff,
   FolderPlus, Folder, FolderOpen, ChevronDown, MoreVertical,
-  Search, FolderInput, X, CreditCard, LifeBuoy
+  Search, FolderInput, X, CreditCard, LifeBuoy, FolderKanban
 } from 'lucide-react';
 import { ProfileMenu } from './ProfileMenu';
 import { DocwizeLogo } from '@/components/DocwizeLogo';
@@ -183,7 +183,10 @@ export function Sidebar({ user, chats: initialChats, folders: initialFolders, on
         </Link>
       </div>
 
-      <div className="p-3">
+      <div className="p-3 space-y-2">
+        <Link href="/projects" onClick={onClose} className="flex items-center justify-center gap-2 w-full px-4 py-3 rounded-2xl bg-brand-cobalt hover:bg-brand-cobaltHover text-white text-sm font-bold shadow-sm shadow-brand-cobalt/20 transition active:scale-95">
+          <FolderKanban className="w-4 h-4" /> پروژه‌ها
+        </Link>
         <Link href="/chat" onClick={onClose} className="flex items-center justify-center gap-2 w-full px-4 py-3 rounded-2xl bg-gold-500 text-black text-sm font-bold shadow-sm shadow-gold-500/20 hover:bg-gold-600 transition active:scale-95">
           <Plus className="w-4 h-4" /> گفتگوی جدید
         </Link>

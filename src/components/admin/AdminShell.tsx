@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { DocwizeLogo } from '@/components/DocwizeLogo';
-import { Users, Ticket, LogOut, Menu, X, LayoutDashboard, CreditCard, LineChart, Search, Settings, ShoppingCart, FileSpreadsheet, ShieldAlert } from 'lucide-react';
+import { MessageSquare, Users, Ticket, LogOut, Menu, X, LayoutDashboard, CreditCard, LineChart, Search, Settings, ShoppingCart, FileSpreadsheet, ShieldAlert } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
@@ -16,7 +16,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     { href: '/admin/orders', icon: ShoppingCart, label: 'سفارشات و تراکنش‌ها' },
     { href: '/admin/accounting', icon: FileSpreadsheet, label: 'حسابداری و درآمد' },
     { href: '/admin/users', icon: Users, label: 'کاربران' },
-    { href: '/admin/tickets', icon: Ticket, label: 'پشتیبانی' },
+    { href: '/admin/tickets', icon: Ticket, label: 'تیکت‌ها' },
+    { href: '/admin/support', icon: MessageSquare, label: 'پشتیبانی زنده' },
     { href: '/admin/audit', icon: ShieldAlert, label: 'لاگ‌های امنیتی' },
     { href: '/admin/settings', icon: Settings, label: 'تنظیمات' },
   ];

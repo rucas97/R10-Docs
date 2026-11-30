@@ -1,7 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import { AppHeader } from '@/components/layout/AppHeader';
-import { AppFooter } from '@/components/layout/AppFooter';
 import { DocumentsClient } from './DocumentsClient';
 
 export default async function DocumentsPage() {
@@ -25,7 +24,6 @@ export default async function DocumentsPage() {
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12 flex flex-col">
         <DocumentsClient chats={chats || []} folders={folders || []} email={user.email || ''} />
       </main>
-      <AppFooter />
-    </div>
+      </div>
   );
 }

@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePrefs, savePrefs } from '@/lib/preferences';
 import { AppHeader } from '@/components/layout/AppHeader';
-import { AppFooter } from '@/components/layout/AppFooter';
 import { User, CreditCard, Sliders, Shield, Bell, ChevronLeft, ArrowRight, Sun, Moon, Monitor, Check, Receipt } from 'lucide-react';
 
 type Tab = 'profile' | 'subscription' | 'preferences' | 'security' | 'notifications' | 'transactions';
@@ -252,7 +251,6 @@ export function SettingsClient({ email, phone, planName = 'رایگان', storag
 
         </div>
       </main>
-      <AppFooter />
-    </div>
+      </div>
   );
 }
