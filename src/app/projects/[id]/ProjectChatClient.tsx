@@ -1,0 +1,170 @@
+'use client';
+import { useState, useRef, useEffect } from 'react';
+import Link from 'next/link';
+import { ArrowRight, Send, Loader2, FolderKanban, ChevronDown } from 'lucide-react';
+import { ProjectSidebar, type ProjectFile } from './ProjectSidebar';
+import { AddFileModal } from './AddFileModal';
+import { ProjectMessageRow, type PMsg } from './ProjectMessage';
+
+type Chat = { id: string; title: string; file_name: string | null; page_count: number | null };
+
+export function ProjectChatClient({
+  project, initialFiles, initialMessages, availableChats,
+}: {
+  project: { id: string; name: string; summary: string | null };
+  initialFiles: ProjectFile[];
+  initialMessages: PMsg[];
+  availableChats: Chat[];
+}) {
+  const [files, setFiles] = useState<ProjectFile[]>(initialFiles);
+  const [messages, setMessages] = useState<PMsg[]>(initialMessages);
+  const [projectSummary, setProjectSummary] = useState(project.summary || '');
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [showModal, setShowModal] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length]);
+
+  const send = async () => {
+    if (!text.trim() || sending) return;
+    const content = text.trim();
+    setText('');
+    const tempId = `tmp-${Date.now()}`;
+    setMessages(prev => [...prev, {
+      id: tempId, role: 'user', content, created_at: new Date().toISOString(), _local: 'sending',
+    }]);
+    setSending(true);
+    try {
+      const res = await fetch(`/api/projects/${project.id}/messages`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content }),
+      });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      setMessages(prev => [
+        ...prev.filter(m => m.id !== tempId),
+        data.userMessage,
+        data.assistantMessage,
+      ]);
+    } catch {
+      setMessages(prev => prev.map(m => m.id === tempId ? { ...m, _local: 'failed' } : m));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const onUploaded = (result: { file: any; systemMessage: any; projectSummary: string }) => {
+    setFiles(prev => [...prev, result.file]);
+    if (result.systemMessage) setMessages(prev => [...prev, result.systemMessage]);
+    if (result.projectSummary) setProjectSummary(result.projectSummary);
+  };
+
+  const deleteFile = async (fileId: string) => {
+    if (!confirm('این فایل حذف شود؟')) return;
+    const res = await fetch(`/api/projects/${project.id}/files/${fileId}`, { method: 'DELETE' });
+    if (res.ok) setFiles(prev => prev.filter(f => f.id !== fileId));
+    else alert('حذف ناموفق');
+  };
+
+  return (
+    <div className="flex h-[100dvh] overflow-hidden bg-surface-canvas dark:bg-surface-canvasDark" dir="rtl">
+      <aside className="w-72 shrink-0 bg-white dark:bg-surface-canvasDark border-l border-neutral-200 dark:border-neutral-800 overflow-hidden flex flex-col">
+        <div className="p-3 border-b border-neutral-200 dark:border-neutral-800">
+          <Link href="/projects" className="flex items-center gap-2 text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-white mb-2">
+            <ArrowRight className="w-3.5 h-3.5" /> همه پروژه‌ها
+          </Link>
+          <div className="flex items-center gap-2">
+            <FolderKanban className="w-4 h-4 text-gold-500" />
+            <h2 className="text-sm font-black text-neutral-900 dark:text-white truncate">{project.name}</h2>
+          </div>
+        </div>
+        <ProjectSidebar files={files} onAdd={() => setShowModal(true)} onDelete={deleteFile} />
+      </aside>
+
+      <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+        <header className="h-14 flex items-center justify-between px-4 border-b border-neutral-200 dark:border-neutral-800 bg-white/80 dark:bg-surface-canvasDark/80 backdrop-blur-sm shrink-0">
+          <Link href="/projects" className="flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-white">
+            <ArrowRight className="w-3.5 h-3.5" /> بازگشت
+          </Link>
+          <div className="flex items-center gap-2">
+            <FolderKanban className="w-4 h-4 text-gold-500" />
+            <span className="text-xs font-bold text-neutral-900 dark:text-white truncate max-w-[200px]">{project.name}</span>
+          </div>
+          <span className="text-[11px] text-neutral-400">{files.length} فایل</span>
+        </header>
+
+        {projectSummary && files.length > 0 && (
+          <div className="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#0A0A0A]">
+            <button onClick={() => setSummaryOpen(o => !o)} className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-bold text-neutral-700 dark:text-neutral-200">
+              <span className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-gold-500" />
+                خلاصه پروژه
+              </span>
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${summaryOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {summaryOpen && (
+              <div className="px-4 pb-3 text-[11px] leading-relaxed text-neutral-600 dark:text-neutral-400 whitespace-pre-wrap">
+                {projectSummary}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-neutral-50 dark:bg-[#0A0A0A]">
+          {messages.length === 0 && files.length === 0 && (
+            <div className="text-center py-16 px-4">
+              <FolderKanban className="w-12 h-12 text-neutral-400 mx-auto mb-3" />
+              <p className="text-sm font-bold text-neutral-700 dark:text-neutral-300 mb-1">پروژه خالی است</p>
+              <p className="text-xs text-neutral-500 mb-4">برای شروع، چند فایل اضافه کنید و سوالات خود را بپرسید.</p>
+              <button onClick={() => setShowModal(true)} className="px-5 py-2.5 rounded-xl bg-gold-500 text-black text-xs font-bold">افزودن فایل</button>
+            </div>
+          )}
+          {messages.map(m => <ProjectMessageRow key={m.id} message={m} />)}
+          {sending && (
+            <div className="flex justify-end">
+              <div className="bg-brand-cobalt text-white rounded-2xl px-3 py-2 text-xs flex items-center gap-2">
+                <Loader2 className="w-3 h-3 animate-spin" /> در حال پاسخ...
+              </div>
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        <div className="border-t border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#171717]">
+          <div className="p-2 flex items-end gap-2">
+            <textarea
+              value={text}
+              onChange={e => {
+                setText(e.target.value);
+                e.target.style.height = 'auto';
+                e.target.style.height = Math.min(e.target.scrollHeight, 96) + 'px';
+              }}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+              placeholder="از فایل‌های پروژه بپرسید..."
+              rows={1}
+              disabled={sending}
+              className="flex-1 bg-neutral-100 dark:bg-neutral-800 border border-transparent focus:border-brand-cobalt rounded-xl px-3 py-2 text-xs outline-none text-neutral-900 dark:text-white resize-none max-h-24 min-h-[36px] disabled:opacity-50"
+            />
+            <button onClick={send} disabled={sending || !text.trim()}
+              className="w-10 h-9 shrink-0 rounded-xl bg-brand-cobalt hover:bg-brand-cobaltHover text-white flex items-center justify-center transition disabled:opacity-50">
+              <Send className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </main>
+
+      {showModal && (
+        <AddFileModal
+          projectId={project.id}
+          availableChats={availableChats}
+          onClose={() => setShowModal(false)}
+          onUploaded={onUploaded}
+        />
+      )}
+    </div>
+  );
+}
