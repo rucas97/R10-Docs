@@ -18,7 +18,7 @@ export function driveClient(auth: any) {
   return google.drive({ version: 'v3', auth });
 }
 
-export const DRIVE_SCOPE = ['https://www.googleapis.com/auth/drive.readonly'];
+export const DRIVE_SCOPE = ['https://www.googleapis.com/auth/drive.file'];
 
 export async function getDriveAuth(refreshToken: string) {
   const oauth = makeOAuthClient();
