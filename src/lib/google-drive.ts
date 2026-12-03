@@ -1,11 +1,17 @@
 import { google } from 'googleapis';
 
+export function getRedirectUri(): string {
+  const explicit = process.env.GOOGLE_DRIVE_REDIRECT_URI;
+  if (explicit) return explicit;
+  const base = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.docwize.site';
+  return `${base.replace(/\/+$/, '')}/api/projects/google-drive/callback`;
+}
+
 export function makeOAuthClient() {
   const clientId = process.env.GOOGLE_DRIVE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET;
-  const redirect = `${process.env.NEXT_PUBLIC_SITE_URL || 'https://www.docwize.site'}/api/projects/google-drive/callback`;
   if (!clientId || !clientSecret) throw new Error('Google Drive OAuth env missing');
-  return new google.auth.OAuth2(clientId, clientSecret, redirect);
+  return new google.auth.OAuth2(clientId, clientSecret, getRedirectUri());
 }
 
 export function driveClient(auth: any) {
