@@ -1,9 +1,10 @@
-// Gemini (primary) with automatic Groq fallback for all TEXT generation.
-// Vision (image summarization) stays Gemini-only — Groq vision is preview-grade.
+// Gemini (primary) + Groq (fallback) for text AND vision.
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-const GROQ_MODEL   = process.env.GROQ_MODEL   || 'llama-3.3-70b-versatile';
+const GROQ_TEXT_MODEL   = process.env.GROQ_MODEL        || 'openai/gpt-oss-120b';
+const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
 const GEMINI_TIMEOUT_MS = 15000;
+const GROQ_TIMEOUT_MS   = 30000;
 
 type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
 type ChatMsg = { role: 'user' | 'assistant'; content: string };
@@ -15,7 +16,6 @@ async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: nu
   finally { clearTimeout(id); }
 }
 
-// ---------- Gemini text ----------
 async function geminiText(prompt: string, systemInstruction?: string): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY missing');
@@ -32,11 +32,10 @@ async function geminiText(prompt: string, systemInstruction?: string): Promise<s
   const data = await res.json();
   if (!res.ok) throw new Error(data.error?.message || `Gemini HTTP ${res.status}`);
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  if (!text) throw new Error('Gemini empty response');
+  if (!text) throw new Error('Gemini empty');
   return text;
 }
 
-// ---------- Gemini chat ----------
 async function geminiChatRaw(history: ChatMsg[], systemInstruction: string): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY missing');
@@ -57,11 +56,10 @@ async function geminiChatRaw(history: ChatMsg[], systemInstruction: string): Pro
   const data = await res.json();
   if (!res.ok) throw new Error(data.error?.message || `Gemini HTTP ${res.status}`);
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  if (!text) throw new Error('Gemini empty response');
+  if (!text) throw new Error('Gemini empty');
   return text;
 }
 
-// ---------- Gemini vision (image) ----------
 async function geminiVision(prompt: string, mimeType: string, base64: string): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY missing');
@@ -80,11 +78,10 @@ async function geminiVision(prompt: string, mimeType: string, base64: string): P
   const data = await res.json();
   if (!res.ok) throw new Error(data.error?.message || `Gemini HTTP ${res.status}`);
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  if (!text) throw new Error('Gemini empty response');
+  if (!text) throw new Error('Gemini empty');
   return text;
 }
 
-// ---------- Groq ----------
 async function groqChat(
   messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
   temperature = 0.7,
@@ -92,24 +89,48 @@ async function groqChat(
 ): Promise<string> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new Error('GROQ_API_KEY missing');
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+  const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model: GROQ_MODEL, messages, temperature, max_tokens: maxTokens }),
-  });
+    body: JSON.stringify({ model: GROQ_TEXT_MODEL, messages, temperature, max_tokens: maxTokens }),
+  }, GROQ_TIMEOUT_MS);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error?.message || `Groq HTTP ${res.status}`);
   const text = data.choices?.[0]?.message?.content?.trim();
-  if (!text) throw new Error('Groq empty response');
+  if (!text) throw new Error('Groq empty');
   return text;
 }
 
-// ---------- Unified text: Gemini → Groq ----------
+async function groqVision(prompt: string, mimeType: string, base64: string): Promise<string> {
+  const key = process.env.GROQ_API_KEY;
+  if (!key) throw new Error('GROQ_API_KEY missing');
+  const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model: GROQ_VISION_MODEL,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } },
+        ],
+      }],
+      temperature: 0.5,
+      max_tokens: 2048,
+    }),
+  }, GROQ_TIMEOUT_MS);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message || `Groq vision HTTP ${res.status}`);
+  const text = data.choices?.[0]?.message?.content?.trim();
+  if (!text) throw new Error('Groq vision empty');
+  return text;
+}
+
 async function llmText(prompt: string, systemInstruction?: string): Promise<string> {
-  try {
-    return await geminiText(prompt, systemInstruction);
-  } catch (e: any) {
-    console.warn('[llm] Gemini failed → Groq fallback:', e?.message);
+  try { return await geminiText(prompt, systemInstruction); }
+  catch (e: any) {
+    console.warn('[llm] Gemini → Groq text fallback:', e?.message);
     const msgs: any[] = [];
     if (systemInstruction) msgs.push({ role: 'system', content: systemInstruction });
     msgs.push({ role: 'user', content: prompt });
@@ -117,19 +138,24 @@ async function llmText(prompt: string, systemInstruction?: string): Promise<stri
   }
 }
 
-// ---------- Unified chat: Gemini → Groq ----------
 async function llmChat(history: ChatMsg[], systemInstruction: string): Promise<string> {
-  try {
-    return await geminiChatRaw(history, systemInstruction);
-  } catch (e: any) {
-    console.warn('[llm] Gemini chat failed → Groq fallback:', e?.message);
+  try { return await geminiChatRaw(history, systemInstruction); }
+  catch (e: any) {
+    console.warn('[llm] Gemini → Groq chat fallback:', e?.message);
     const msgs: any[] = [{ role: 'system', content: systemInstruction }];
     for (const m of history) msgs.push({ role: m.role, content: m.content });
     return await groqChat(msgs, 0.7, 4096);
   }
 }
 
-// ---------- Public API ----------
+async function llmVision(prompt: string, mimeType: string, base64: string): Promise<string> {
+  try { return await geminiVision(prompt, mimeType, base64); }
+  catch (e: any) {
+    console.warn('[llm] Gemini → Groq vision fallback:', e?.message);
+    return await groqVision(prompt, mimeType, base64);
+  }
+}
+
 export async function geminiGenerate(parts: Part[], systemInstruction?: string): Promise<string> {
   const prompt = parts.filter((p): p is { text: string } => 'text' in p).map(p => p.text).join('\n');
   return llmText(prompt, systemInstruction);
@@ -149,13 +175,16 @@ export async function geminiSummarizeFile(text: string, fileName: string): Promi
 }
 
 export async function geminiSummarizeImage(mimeType: string, base64: string, fileName: string): Promise<{ summary: string; description: string }> {
-  const prompt = `این تصویر را در یک پاراگراف کوتاه فارسی خلاصه کن. نام فایل: ${fileName}`;
+  const prompt = `این تصویر را در یک پاراگراف کوتاه فارسی (حداکثر ۳ جمله) خلاصه کن. نام فایل: ${fileName}`;
   try {
-    const summary = await geminiVision(prompt, mimeType, base64);
+    const summary = await llmVision(prompt, mimeType, base64);
     return { summary, description: summary };
   } catch (e: any) {
-    console.warn('[llm] Vision failed (no fallback — Groq vision unreliable):', e?.message);
-    throw new Error(`پردازش تصویر ناموفق: ${e?.message || 'نامشخص'}`);
+    console.error('[llm] Vision failed on both Gemini and Groq:', e?.message);
+    return {
+      summary: `فایل «${fileName}» بارگذاری شد. تحلیل خودکار تصویر در دسترس نبود، اما فایل برای گفتگو در دسترس است.`,
+      description: `تصویر: ${fileName}`,
+    };
   }
 }
 

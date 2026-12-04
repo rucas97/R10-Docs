@@ -11,20 +11,19 @@ export async function GET(req: NextRequest) {
   const projectId = req.nextUrl.searchParams.get('state');
   const err = req.nextUrl.searchParams.get('error');
 
-  if (err || !code || !projectId) {
-    return NextResponse.redirect(`${origin}/projects/${projectId || ''}?drive=error`);
-  }
+  const fail = (reason: string) => NextResponse.redirect(`${origin}/oauth/drive-complete?error=${reason}`);
+
+  if (err) return fail('google_error');
+  if (!code || !projectId) return fail('missing_params');
 
   try {
     const supa = await createServer();
     const { data: { user } } = await supa.auth.getUser();
-    if (!user) return NextResponse.redirect(`${origin}/login`);
+    if (!user) return fail('unauthorized');
 
     const oauth = makeOAuthClient();
     const { tokens } = await oauth.getToken(code);
-    if (!tokens.refresh_token) {
-      return NextResponse.redirect(`${origin}/projects/${projectId}?drive=no_refresh`);
-    }
+    if (!tokens.refresh_token) return fail('no_refresh');
 
     const admin = createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
     await admin.from('project_drive_tokens').upsert({
@@ -36,9 +35,9 @@ export async function GET(req: NextRequest) {
       updated_at: new Date().toISOString(),
     });
 
-    return NextResponse.redirect(`${origin}/projects/${projectId}?drive=connected`);
+    return NextResponse.redirect(`${origin}/oauth/drive-complete`);
   } catch (e: any) {
     console.error('[Drive callback]', e?.message);
-    return NextResponse.redirect(`${origin}/projects/${projectId}?drive=error`);
+    return fail('token_exchange_failed');
   }
 }

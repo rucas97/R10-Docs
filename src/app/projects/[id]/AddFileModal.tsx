@@ -3,7 +3,6 @@ import { useState, useRef, useEffect } from 'react';
 import { X, Upload, MessageSquare, HardDrive, Loader2 } from 'lucide-react';
 
 type Chat = { id: string; title: string; file_name: string | null; page_count: number | null };
-type DriveFile = { id: string; name: string; mimeType: string; size?: string };
 
 export function AddFileModal({
   projectId, availableChats, onClose, onUploaded,
@@ -20,35 +19,145 @@ export function AddFileModal({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [driveConnected, setDriveConnected] = useState<boolean | null>(null);
-  const [driveFiles, setDriveFiles] = useState<DriveFile[]>([]);
-  const [driveLoading, setDriveLoading] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [pickerLoading, setPickerLoading] = useState(false);
+
+  useEffect(() => {
+    fetch(`/api/projects/google-drive/status?project_id=${projectId}`)
+      .then(r => r.json())
+      .then(d => setDriveConnected(!!d.connected))
+      .catch(() => setDriveConnected(false));
+  }, [projectId]);
 
   useEffect(() => {
     if (tab !== 'drive') return;
-    let cancelled = false;
-    setDriveLoading(true);
     setErr(null);
-    fetch(`/api/projects/${projectId}/drive/files`)
+    fetch(`/api/projects/google-drive/status?project_id=${projectId}`)
       .then(r => r.json())
-      .then(d => { if (!cancelled) { setDriveConnected(!!d.connected); setDriveFiles(d.files || []); } })
-      .catch(() => { if (!cancelled) setDriveConnected(false); })
-      .finally(() => { if (!cancelled) setDriveLoading(false); });
-    return () => { cancelled = true; };
+      .then(d => setDriveConnected(!!d.connected))
+      .catch(() => setDriveConnected(false));
   }, [tab, projectId]);
+
+  const loadGooglePickerScript = (): Promise<void> => new Promise((resolve, reject) => {
+    if ((window as any).google?.picker) { resolve(); return; }
+    const script = document.createElement('script');
+    script.src = 'https://apis.google.com/js/api.js';
+    script.onload = () => (window as any).gapi.load('picker', () => resolve());
+    script.onerror = () => reject(new Error('بارگذاری Google Picker ناموفق بود.'));
+    document.body.appendChild(script);
+  });
+
+  const openPicker = async () => {
+    setPickerLoading(true);
+    setErr(null);
+    try {
+      const apiKey = process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
+      if (!apiKey) {
+        throw new Error('کلید Google API تنظیم نشده است. لطفاً با پشتیبانی تماس بگیرید.');
+      }
+
+      await loadGooglePickerScript();
+      const google = (window as any).google;
+      if (!google?.picker) throw new Error('Google Picker در دسترس نیست.');
+
+      const tokenRes = await fetch(`/api/projects/google-drive/get-access-token?project_id=${projectId}`);
+      const tokenData = await tokenRes.json();
+      if (!tokenRes.ok || !tokenData.access_token) {
+        throw new Error(tokenData.error || 'عدم دریافت توکن دسترسی — لطفاً دوباره متصل شوید.');
+      }
+
+      const picker = new google.picker.PickerBuilder()
+        .addView(google.picker.ViewId.DOCS)
+        .setOAuthToken(tokenData.access_token)
+        .setDeveloperKey(apiKey)
+        .setCallback(async (data: any) => {
+          if (data.action === google.picker.Action.PICKED) {
+            const file = data.docs[0];
+            setStatus(`در حال دریافت «${file.name}»...`);
+            setBusy(true);
+            try {
+              const res = await fetch(`/api/projects/${projectId}/drive/import`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fileId: file.id, fileName: file.name, mimeType: file.mimeType }),
+              });
+              const result = await res.json();
+              if (!res.ok) throw new Error(result.error || 'دریافت ناموفق');
+              onUploaded(result);
+              setStatus('اضافه شد');
+            } catch (e: any) {
+              setErr(e.message);
+            } finally {
+              setBusy(false);
+            }
+          }
+        })
+        .build();
+      picker.setVisible(true);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setPickerLoading(false);
+    }
+  };
 
   const connectDrive = async () => {
     setConnecting(true);
     setErr(null);
     try {
-      const res = await fetch(`/api/projects/google-drive/auth-url?project_id=${projectId}`);
-      const data = await res.json();
-      if (!res.ok || !data.url) throw new Error(data.error || 'شروع OAuth ناموفق');
-      window.location.href = data.url;
+      const authRes = await fetch(`/api/projects/google-drive/auth-url?project_id=${projectId}`);
+      const authData = await authRes.json();
+      if (!authRes.ok || !authData.url) throw new Error(authData.error || 'شروع OAuth ناموفق');
+
+      const width = 500, height = 650;
+      const left = window.screenX + (window.outerWidth - width) / 2;
+      const top = window.screenY + (window.outerHeight - height) / 2;
+      const popup = window.open(authData.url, 'drive-oauth', `width=${width},height=${height},left=${left},top=${top}`);
+
+      if (!popup) {
+        window.location.href = authData.url;
+        return;
+      }
+
+      let attempts = 0;
+      const maxAttempts = 200;
+      const interval = setInterval(async () => {
+        attempts++;
+        try {
+          const statusRes = await fetch(`/api/projects/google-drive/status?project_id=${projectId}`);
+          const statusData = await statusRes.json();
+          if (statusData.connected) {
+            clearInterval(interval);
+            try { popup.close(); } catch {}
+            setDriveConnected(true);
+            setConnecting(false);
+            await openPicker();
+            return;
+          }
+        } catch {}
+
+        if (attempts >= maxAttempts || popup.closed) {
+          clearInterval(interval);
+          setConnecting(false);
+          try {
+            const statusRes = await fetch(`/api/projects/google-drive/status?project_id=${projectId}`);
+            const statusData = await statusRes.json();
+            if (statusData.connected) {
+              setDriveConnected(true);
+              await openPicker();
+            }
+          } catch {}
+        }
+      }, 1500);
     } catch (e: any) {
       setErr(e.message);
       setConnecting(false);
     }
+  };
+
+  const handleDriveAction = async () => {
+    if (driveConnected) await openPicker();
+    else await connectDrive();
   };
 
   const uploadLocal = async (file: File) => {
@@ -82,28 +191,13 @@ export function AddFileModal({
     finally { setBusy(false); }
   };
 
-  const importDrive = async (f: DriveFile) => {
-    setBusy(true); setErr(null); setStatus(`در حال دریافت «${f.name}» از Drive...`);
-    try {
-      const res = await fetch(`/api/projects/${projectId}/drive/import`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileId: f.id, fileName: f.name, mimeType: f.mimeType }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'خطا');
-      onUploaded(data);
-      setStatus('اضافه شد');
-    } catch (e: any) { setErr(e.message); }
-    finally { setBusy(false); }
-  };
-
   return (
     <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4" dir="rtl">
       <div className="absolute inset-0 bg-black/60" onClick={busy ? undefined : onClose} />
       <div className="relative w-full max-w-md bg-white dark:bg-[#171717] border border-neutral-200 dark:border-neutral-800 rounded-3xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
         <div className="flex items-center justify-between p-4 border-b border-neutral-200 dark:border-neutral-800">
           <h3 className="text-sm font-bold text-neutral-900 dark:text-white">افزودن فایل به پروژه</h3>
-          <button onClick={onClose} disabled={busy} className="w-8 h-8 rounded-lg flex items-center justify-center text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30">
+          <button onClick={onClose} disabled={busy || connecting} className="w-8 h-8 rounded-lg flex items-center justify-center text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -154,38 +248,21 @@ export function AddFileModal({
           )}
 
           {tab === 'drive' && (
-            <>
-              {driveLoading && <div className="text-center py-8"><Loader2 className="w-6 h-6 animate-spin text-neutral-400 mx-auto" /></div>}
-
-              {!driveLoading && driveConnected === false && (
-                <div className="text-center py-8">
-                  <HardDrive className="w-10 h-10 text-neutral-400 mx-auto mb-3" />
-                  <p className="text-sm font-bold text-neutral-700 dark:text-neutral-300 mb-1">اتصال به گوگل درایو</p>
-                  <p className="text-[11px] text-neutral-500 mb-4">برای وارد کردن فایل‌ها، دسترسی خواندنی بگیرید.</p>
-                  <button onClick={connectDrive} disabled={connecting}
-                    className="px-5 py-2.5 rounded-xl bg-brand-cobalt hover:bg-brand-cobaltHover text-white text-xs font-bold disabled:opacity-50 inline-flex items-center gap-2">
-                    {connecting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    اتصال به Google Drive
-                  </button>
-                </div>
-              )}
-
-              {!driveLoading && driveConnected === true && (
-                <div className="space-y-2">
-                  {driveFiles.length === 0 && <p className="text-xs text-neutral-500 text-center py-6">فایلی در Drive پیدا نشد.</p>}
-                  {driveFiles.map(f => (
-                    <button key={f.id} onClick={() => importDrive(f)} disabled={busy}
-                      className="w-full text-right p-3 rounded-xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-brand-cobalt transition disabled:opacity-50 flex items-center gap-2">
-                      <HardDrive className="w-4 h-4 text-neutral-400 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-neutral-900 dark:text-white truncate">{f.name}</p>
-                        <p className="text-[10px] text-neutral-500">{f.mimeType.split('.').pop()}</p>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
+            <div className="text-center py-8">
+              <HardDrive className="w-10 h-10 text-neutral-400 mx-auto mb-3" />
+              <p className="text-sm font-bold text-neutral-700 dark:text-neutral-300 mb-1">
+                {driveConnected ? 'انتخاب فایل از Google Drive' : 'اتصال به Google Drive'}
+              </p>
+              <p className="text-[11px] text-neutral-500 mb-4">
+                {driveConnected ? 'فایل‌های مورد نظر خود را انتخاب کنید.' : 'برای وارد کردن فایل‌ها، دسترسی خواندنی بگیرید.'}
+              </p>
+              <button onClick={handleDriveAction} disabled={connecting || pickerLoading}
+                className="px-5 py-2.5 rounded-xl bg-brand-cobalt hover:bg-brand-cobaltHover text-white text-xs font-bold disabled:opacity-50 inline-flex items-center gap-2">
+                {(connecting || pickerLoading) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <HardDrive className="w-4 h-4" />
+                {driveConnected ? 'انتخاب از Google Drive' : 'اتصال به Google Drive'}
+              </button>
+            </div>
           )}
         </div>
       </div>
