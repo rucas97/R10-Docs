@@ -6,6 +6,7 @@ import { geminiSummarizeFile, geminiSummarizeImage, geminiProjectSummary } from 
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60; // Allow up to 60s for image processing
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -15,15 +16,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const admin = createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-
-    // Verify project ownership
     const { data: project } = await admin.from('projects').select('id').eq('id', projectId).eq('user_id', user.id).maybeSingle();
     if (!project) return NextResponse.json({ error: 'not found' }, { status: 404 });
 
     const formData = await req.formData();
     const file = formData.get('file') as File;
     if (!file) return NextResponse.json({ error: 'فایلی انتخاب نشد' }, { status: 400 });
-    if (file.size > 25 * 1024 * 1024) return NextResponse.json({ error: 'حداکثر ۲۵ مگابایت' }, { status: 413 });
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const ext = file.name.split('.').pop() || 'bin';
@@ -35,12 +33,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const { data: urlData } = admin.storage.from('project-files').getPublicUrl(storagePath);
 
-    // Extract text + summarize
     let extracted = '';
     let summary = '';
+    
+    // We catch errors here specifically so the file still uploads even if AI fails
     try {
       const ex = await extractText(buffer, file.type, file.name);
       extracted = ex.text;
+      
       if (ex.needsVision && ex.base64) {
         const r = await geminiSummarizeImage(ex.mimeType, ex.base64, file.name);
         summary = r.summary;
@@ -48,10 +48,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       } else if (ex.text) {
         summary = await geminiSummarizeFile(ex.text, file.name);
       } else {
-        summary = `فایل «${file.name}» بارگذاری شد، اما محتوای متنی آن قابل استخراج خودکار نبود.`;
+        summary = `فایل «${file.name}» بارگذاری شد، اما متن قابل استخراج نبود.`;
       }
     } catch (e: any) {
-      summary = `فایل «${file.name}» بارگذاری شد (خطا در پردازش خودکار: ${e?.message || 'نامشخص'}).`;
+      console.error('[File Upload] AI processing failed:', e);
+      summary = `فایل «${file.name}» بارگذاری شد. (پردازش خودکار انجام نشد، اما می‌توانید از آن در چت استفاده کنید)`;
     }
 
     const { data: pf, error: pfErr } = await admin.from('project_files').insert({
@@ -67,22 +68,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       status: 'ready',
       source: 'upload',
     }).select().single();
+    
     if (pfErr) return NextResponse.json({ error: pfErr.message }, { status: 500 });
 
-    // System message in chat
     const sysMsgContent = `📎 فایل «${file.name}» اضافه شد.\n\n${summary}`;
     const { data: sysMsg } = await admin.from('project_messages').insert({
-      project_id: projectId,
-      role: 'system',
-      content: sysMsgContent,
+      project_id: projectId, role: 'system', content: sysMsgContent,
     }).select().single();
 
-    // Regenerate project summary
-    const { data: allFiles } = await admin.from('project_files')
-      .select('file_name, summary, extracted_text')
-      .eq('project_id', projectId);
+    const { data: allFiles } = await admin.from('project_files').select('file_name, summary, extracted_text').eq('project_id', projectId);
     let newProjSummary = '';
     try { newProjSummary = await geminiProjectSummary(allFiles || []); } catch {}
+    
     await admin.from('projects').update({
       summary: newProjSummary || null,
       summary_updated_at: new Date().toISOString(),
