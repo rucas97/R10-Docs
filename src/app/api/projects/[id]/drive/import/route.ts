@@ -20,19 +20,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!fileId) return NextResponse.json({ error: 'fileId required' }, { status: 400 });
 
     const admin = createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    
+    // Verify project exists and belongs to user
     const { data: proj } = await admin.from('projects').select('id').eq('id', projectId).eq('user_id', user.id).maybeSingle();
-    if (!proj) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (!proj) return NextResponse.json({ error: 'پروژه یافت نشد' }, { status: 404 });
 
     const { data: tok } = await admin.from('project_drive_tokens')
       .select('refresh_token').eq('project_id', projectId).eq('user_id', user.id).maybeSingle();
-    if (!tok?.refresh_token) return NextResponse.json({ error: 'Drive not connected' }, { status: 400 });
+    if (!tok?.refresh_token) return NextResponse.json({ error: 'اتصال به درایو منقضی شده. لطفاً دوباره متصل شوید.' }, { status: 400 });
 
     let downloadRes;
     try {
       downloadRes = await downloadDriveFile(tok.refresh_token, fileId, mimeType || 'application/octet-stream');
     } catch (err: any) {
       console.error('[Drive Import] Google API Error:', err.message);
-      return NextResponse.json({ error: `Google Drive Error: ${err.message}` }, { status: 500 });
+      return NextResponse.json({ error: `خطای گوگل: ${err.message}` }, { status: 500 });
     }
 
     const { buffer, mime, name: downloadedName } = downloadRes;
@@ -101,7 +103,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       projectSummary: newProjSummary,
     });
   } catch (e: any) {
-    console.error('[Drive Import] Uncaught Error:', e);
     return NextResponse.json({ error: e?.message || 'err' }, { status: 500 });
   }
 }

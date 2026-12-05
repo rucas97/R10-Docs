@@ -192,9 +192,9 @@ export function AddFileModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4" dir="rtl">
+    <div className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center p-0 sm:p-4" dir="rtl">
       <div className="absolute inset-0 bg-black/60 z-[999]" onClick={busy ? undefined : onClose} />
-      <div className="relative z-[1000] w-full max-w-md bg-white dark:bg-[#171717] border border-neutral-200 dark:border-neutral-800 rounded-3xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div className="relative z-[1000] w-full max-w-md bg-white dark:bg-[#171717] border border-neutral-200 dark:border-neutral-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] sm:max-h-[85vh] flex flex-col">
         <div className="flex items-center justify-between p-4 border-b border-neutral-200 dark:border-neutral-800">
           <h3 className="text-sm font-bold text-neutral-900 dark:text-white">افزودن فایل به پروژه</h3>
           <button onClick={onClose} disabled={busy || connecting} className="w-8 h-8 rounded-lg flex items-center justify-center text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30">

@@ -24,6 +24,7 @@ export function ProjectChatClient({
   const [showModal, setShowModal] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [generalModal, setGeneralModal] = useState<{ q: string, loading: boolean } | null>(null);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -92,7 +93,15 @@ export function ProjectChatClient({
 
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-surface-canvas dark:bg-surface-canvasDark" dir="rtl">
-      <aside className="w-72 shrink-0 bg-white dark:bg-surface-canvasDark border-l border-neutral-200 dark:border-neutral-800 overflow-hidden flex flex-col">
+      
+      {mobileSidebarOpen && (
+        <div className="fixed inset-0 z-[900] bg-black/50 lg:hidden" onClick={() => setMobileSidebarOpen(false)} />
+      )}
+      <aside className={`fixed inset-y-0 right-0 z-[950] w-72 bg-white dark:bg-surface-canvasDark border-l border-neutral-200 dark:border-neutral-800 overflow-hidden flex flex-col transition-transform duration-300 lg:relative lg:translate-x-0 ${mobileSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}>
+        <div className="lg:hidden p-3 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between">
+          <span className="text-sm font-bold">فایل‌های پروژه</span>
+          <button onClick={() => setMobileSidebarOpen(false)} className="p-1 text-neutral-500"><X className="w-5 h-5"/></button>
+        </div>
         <div className="p-3 border-b border-neutral-200 dark:border-neutral-800">
           <Link href="/projects" className="flex items-center gap-2 text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-white mb-2">
             <ArrowRight className="w-3.5 h-3.5" /> همه پروژه‌ها
@@ -107,9 +116,14 @@ export function ProjectChatClient({
 
       <main className="flex-1 flex flex-col overflow-hidden min-w-0">
         <header className="h-14 flex items-center justify-between px-4 border-b border-neutral-200 dark:border-neutral-800 bg-white/80 dark:bg-surface-canvasDark/80 backdrop-blur-sm shrink-0">
-          <Link href="/projects" className="flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-white">
-            <ArrowRight className="w-3.5 h-3.5" /> بازگشت
-          </Link>
+          <div className="flex items-center gap-3">
+            <button onClick={() => setMobileSidebarOpen(true)} className="lg:hidden p-1.5 -mr-1.5 text-neutral-500 hover:text-neutral-900 dark:hover:text-white">
+              <Menu className="w-5 h-5" />
+            </button>
+            <Link href="/projects" className="flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-white">
+              <ArrowRight className="w-3.5 h-3.5" /> بازگشت
+            </Link>
+          </div>
           <div className="flex items-center gap-2">
             <FolderKanban className="w-4 h-4 text-gold-500" />
             <span className="text-xs font-bold text-neutral-900 dark:text-white truncate max-w-[200px]">{project.name}</span>
@@ -153,7 +167,7 @@ export function ProjectChatClient({
                     const q = idx > 0 ? messages[idx - 1].content : 'پاسخ عمومی';
                     fetchGeneralAnswer(q);
                   }} className="text-[11px] text-brand-cobalt hover:underline">
-                    مشاهده پاسخ عمومی Gemini 🌐
+                    مشاهده پاسخ عمومی Docwize 🌐
                   </button>
                 </div>
               )}
@@ -196,8 +210,8 @@ export function ProjectChatClient({
       {generalModal && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60" onClick={() => setGeneralModal(null)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-[#171717] rounded-3xl p-6 shadow-2xl">
-            <h3 className="text-sm font-bold mb-4">پاسخ عمومی Gemini</h3>
+          <div className="relative w-full max-w-md bg-white dark:bg-[#171717] text-neutral-900 dark:text-white border border-neutral-200 dark:border-neutral-800 rounded-3xl p-6 shadow-2xl">
+            <h3 className="text-sm font-bold mb-4">پاسخ عمومی Docwize</h3>
             <p className="text-xs text-neutral-500 mb-4">{generalModal.q}</p>
             {generalModal.loading ? (
               <div className="flex justify-center py-4"><Loader2 className="w-6 h-6 animate-spin text-brand-cobalt" /></div>
@@ -207,7 +221,7 @@ export function ProjectChatClient({
                 پاسخ به چت شما اضافه شد. لطفاً پنجره را ببندید.
               </div>
             )}
-            <button onClick={() => setGeneralModal(null)} className="mt-6 w-full py-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-xs font-bold">بستن</button>
+            <button onClick={() => setGeneralModal(null)} className="mt-6 w-full py-2.5 rounded-xl bg-neutral-200 dark:bg-neutral-800 hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-900 dark:text-white text-xs font-bold transition">بستن</button>
           </div>
         </div>
       )}

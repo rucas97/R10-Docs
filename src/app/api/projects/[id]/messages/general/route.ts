@@ -28,7 +28,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const { data: msg } = await admin.from('project_messages').insert({
       project_id: projectId,
       role: 'assistant',
-      content: `🌐 **پاسخ عمومی Gemini:**\n\n${answer}`
+      content: `🌐 **پاسخ عمومی Docwize:**\n\n${answer}`
     }).select().single();
 
     return NextResponse.json({ message: msg });
