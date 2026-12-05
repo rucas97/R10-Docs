@@ -34,6 +34,8 @@ export async function listDriveFiles(refreshToken: string) {
     fields: 'files(id, name, mimeType, size, modifiedTime, webViewLink, iconLink)',
     pageSize: 50,
     orderBy: 'modifiedTime desc',
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
   });
   return res.data.files || [];
 }
@@ -42,28 +44,61 @@ export async function downloadDriveFile(refreshToken: string, fileId: string, mi
   const auth = await getDriveAuth(refreshToken);
   const drive = driveClient(auth);
 
-  // Google Workspace files (Docs, Sheets, Slides) must be exported, not downloaded
-  const isGoogleDoc = mimeType.startsWith('application/vnd.google-apps.') && mimeType !== 'application/vnd.google-apps.folder';
+  let targetId = fileId;
+  let targetMime = mimeType;
+  let targetName = undefined;
 
-  if (isGoogleDoc) {
-    let exportMime = 'application/pdf';
-    let nameSuffix = '.pdf';
-    
-    if (mimeType === 'application/vnd.google-apps.spreadsheet') {
-      exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-      nameSuffix = '.xlsx';
-    } else if (mimeType === 'application/vnd.google-apps.presentation') {
-      exportMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-      nameSuffix = '.pptx';
+  try {
+    // 1. Fetch metadata to resolve shortcuts and get the real name
+    const meta = await drive.files.get({
+      fileId: targetId,
+      fields: 'name, mimeType, shortcutDetails',
+      supportsAllDrives: true,
+    });
+
+    targetName = meta.data.name || undefined;
+
+    // 2. Handle Shortcuts
+    if (meta.data.mimeType === 'application/vnd.google-apps.shortcut' && meta.data.shortcutDetails) {
+      targetId = meta.data.shortcutDetails.targetId!;
+      targetMime = meta.data.shortcutDetails.targetMimeType!;
+    } else {
+      targetMime = meta.data.mimeType || mimeType;
     }
 
-    const meta = await drive.files.get({ fileId, fields: 'name' });
-    const res = await drive.files.export({ fileId, mimeType: exportMime }, { responseType: 'arraybuffer' });
-    return { buffer: Buffer.from(res.data as ArrayBuffer), mime: exportMime, name: `${meta.data.name}${nameSuffix}` };
-  }
+    // 3. Handle Google Workspace files (Docs, Sheets, Slides) - must export them
+    const isGoogleDoc = targetMime.startsWith('application/vnd.google-apps.') && targetMime !== 'application/vnd.google-apps.folder';
 
-  // Binary files (PDF, Docx, Images) download normally
-  const meta = await drive.files.get({ fileId, fields: 'name' });
-  const res = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'arraybuffer' });
-  return { buffer: Buffer.from(res.data as ArrayBuffer), mime: mimeType, name: meta.data.name };
+    if (isGoogleDoc) {
+      let exportMime = 'application/pdf';
+      let nameSuffix = '.pdf';
+      
+      if (targetMime === 'application/vnd.google-apps.spreadsheet') {
+        exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        nameSuffix = '.xlsx';
+      } else if (targetMime === 'application/vnd.google-apps.presentation') {
+        exportMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+        nameSuffix = '.pptx';
+      } else if (targetMime === 'application/vnd.google-apps.document') {
+        exportMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        nameSuffix = '.docx';
+      }
+
+      const res = await drive.files.export(
+        { fileId: targetId, mimeType: exportMime },
+        { responseType: 'arraybuffer' }
+      );
+      return { buffer: Buffer.from(res.data as ArrayBuffer), mime: exportMime, name: (targetName || 'document') + nameSuffix };
+    }
+
+    // 4. Download binary files (Images, PDFs, MS Office, etc.) directly
+    const res = await drive.files.get(
+      { fileId: targetId, alt: 'media', supportsAllDrives: true },
+      { responseType: 'arraybuffer' }
+    );
+    return { buffer: Buffer.from(res.data as ArrayBuffer), mime: targetMime, name: targetName };
+  } catch (e: any) {
+    console.error('[drive] download error', e.response?.data || e.message);
+    throw new Error(e.response?.data?.error?.message || e.message || 'خطا در دانلود فایل از گوگل');
+  }
 }
