@@ -30,6 +30,25 @@ export function ProjectChatClient({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
+  
+  const fetchGeneralAnswer = async (question: string) => {
+    setGeneralModal({ q: question, loading: true });
+    try {
+      const res = await fetch(`/api/projects/${project.id}/messages/general`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question }),
+      });
+      const data = await res.json();
+      if (data.message) {
+        setMessages(prev => [...prev, data.message]);
+      }
+    } catch (e) {
+      alert('خطا در دریافت پاسخ');
+    } finally {
+      setGeneralModal(null);
+    }
+  };
+
   const send = async () => {
     if (!text.trim() || sending) return;
     const content = text.trim();
@@ -129,7 +148,11 @@ export function ProjectChatClient({
               <ProjectMessageRow message={m} />
               {m.content.includes('این سوال در اسناد پروژه یافت نشد') && (
                 <div className="flex justify-end mt-1 pr-2">
-                  <button onClick={() => fetchGeneralAnswer(messages[messages.findIndex(x => x.id === m.id) - 1]?.content || '')} className="text-[11px] text-brand-cobalt hover:underline">
+                  <button onClick={() => {
+                    const idx = messages.findIndex(x => x.id === m.id);
+                    const q = idx > 0 ? messages[idx - 1].content : 'پاسخ عمومی';
+                    fetchGeneralAnswer(q);
+                  }} className="text-[11px] text-brand-cobalt hover:underline">
                     مشاهده پاسخ عمومی Gemini 🌐
                   </button>
                 </div>
