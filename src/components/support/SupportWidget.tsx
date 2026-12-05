@@ -18,10 +18,12 @@ export function SupportWidget() {
   useEffect(() => {
     const supa = createClient();
     supa.auth.getUser().then(({ data }) => { if (data.user) setUser({ id: data.user.id }); });
-    fetch('/api/support/settings').then(r => r.json()).then(d => {
-      setOnline(d.currently_online !== false);
-      setOfflineMsg(d.offline_message || '');
-    }).catch(() => setOnline(true));
+    if (user) {
+      fetch('/api/support/settings').then(r => r.json()).then(d => {
+        setOnline(d.currently_online !== false);
+        setOfflineMsg(d.offline_message || '');
+      }).catch(() => setOnline(true));
+    }
   }, []);
 
   useEffect(() => {

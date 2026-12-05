@@ -1,8 +1,6 @@
-// Gemini (primary) + Groq (fallback) for text AND vision.
-
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const GROQ_TEXT_MODEL   = process.env.GROQ_MODEL        || 'openai/gpt-oss-120b';
-const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
+const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || 'llama-3.2-11b-vision-preview'; // Correct Groq vision model
 const GEMINI_TIMEOUT_MS = 15000;
 const GROQ_TIMEOUT_MS   = 30000;
 
@@ -63,10 +61,14 @@ async function geminiChatRaw(history: ChatMsg[], systemInstruction: string): Pro
 async function geminiVision(prompt: string, mimeType: string, base64: string): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY missing');
+  
+  // Normalize JFIF to JPEG for Gemini
+  const safeMime = mimeType === 'image/jfif' ? 'image/jpeg' : mimeType;
+
   const body = {
     contents: [{ role: 'user', parts: [
       { text: prompt },
-      { inline_data: { mime_type: mimeType, data: base64 } },
+      { inline_data: { mime_type: safeMime, data: base64 } },
     ]}],
     generationConfig: { temperature: 0.5, maxOutputTokens: 2048 },
   };
@@ -82,11 +84,7 @@ async function geminiVision(prompt: string, mimeType: string, base64: string): P
   return text;
 }
 
-async function groqChat(
-  messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
-  temperature = 0.7,
-  maxTokens = 2048
-): Promise<string> {
+async function groqChat(messages: { role: 'system' | 'user' | 'assistant'; content: string }[], temperature = 0.7, maxTokens = 2048): Promise<string> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new Error('GROQ_API_KEY missing');
   const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
@@ -104,6 +102,9 @@ async function groqChat(
 async function groqVision(prompt: string, mimeType: string, base64: string): Promise<string> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new Error('GROQ_API_KEY missing');
+  
+  const safeMime = mimeType === 'image/jfif' ? 'image/jpeg' : mimeType;
+
   const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
@@ -113,7 +114,7 @@ async function groqVision(prompt: string, mimeType: string, base64: string): Pro
         role: 'user',
         content: [
           { type: 'text', text: prompt },
-          { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } },
+          { type: 'image_url', image_url: { url: `data:${safeMime};base64,${base64}` } },
         ],
       }],
       temperature: 0.5,
@@ -181,10 +182,7 @@ export async function geminiSummarizeImage(mimeType: string, base64: string, fil
     return { summary, description: summary };
   } catch (e: any) {
     console.error('[llm] Vision failed on both Gemini and Groq:', e?.message);
-    return {
-      summary: `فایل «${fileName}» بارگذاری شد. تحلیل خودکار تصویر در دسترس نبود، اما فایل برای گفتگو در دسترس است.`,
-      description: `تصویر: ${fileName}`,
-    };
+    throw e; // Rethrow so the UI can show a proper error instead of a silent fallback
   }
 }
 

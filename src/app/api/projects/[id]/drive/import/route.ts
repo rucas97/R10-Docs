@@ -7,6 +7,7 @@ import { geminiSummarizeFile, geminiSummarizeImage, geminiProjectSummary } from 
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -26,7 +27,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .select('refresh_token').eq('project_id', projectId).eq('user_id', user.id).maybeSingle();
     if (!tok?.refresh_token) return NextResponse.json({ error: 'Drive not connected' }, { status: 400 });
 
-    const { buffer, mime, name: downloadedName } = await downloadDriveFile(tok.refresh_token, fileId, mimeType || 'application/octet-stream');
+    let downloadRes;
+    try {
+      downloadRes = await downloadDriveFile(tok.refresh_token, fileId, mimeType || 'application/octet-stream');
+    } catch (err: any) {
+      console.error('[Drive Import] Google API Error:', err.message);
+      return NextResponse.json({ error: `Google Drive Error: ${err.message}` }, { status: 500 });
+    }
+
+    const { buffer, mime, name: downloadedName } = downloadRes;
     const finalName = downloadedName || fileName || `drive-file-${fileId}`;
     const ext = finalName.split('.').pop() || (mime === 'application/pdf' ? 'pdf' : 'bin');
 
@@ -92,6 +101,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       projectSummary: newProjSummary,
     });
   } catch (e: any) {
+    console.error('[Drive Import] Uncaught Error:', e);
     return NextResponse.json({ error: e?.message || 'err' }, { status: 500 });
   }
 }
