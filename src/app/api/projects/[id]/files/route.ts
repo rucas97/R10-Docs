@@ -44,7 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (ex.needsVision && ex.base64) {
         const r = await geminiSummarizeImage(ex.mimeType, ex.base64, file.name);
         summary = r.summary;
-        extracted = r.description;
+        extracted = r.text;
       } else if (ex.text) {
         summary = await geminiSummarizeFile(ex.text, file.name);
       } else {

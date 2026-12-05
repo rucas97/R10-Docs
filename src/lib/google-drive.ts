@@ -42,20 +42,27 @@ export async function downloadDriveFile(refreshToken: string, fileId: string, mi
   const auth = await getDriveAuth(refreshToken);
   const drive = driveClient(auth);
 
-  const isGoogleDoc =
-    mimeType.startsWith('application/vnd.google-apps.') && mimeType !== 'application/vnd.google-apps.folder';
+  // Google Workspace files (Docs, Sheets, Slides) must be exported, not downloaded
+  const isGoogleDoc = mimeType.startsWith('application/vnd.google-apps.') && mimeType !== 'application/vnd.google-apps.folder';
 
   if (isGoogleDoc) {
-    const exportMime =
-      mimeType === 'application/vnd.google-apps.spreadsheet'
-        ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-        : mimeType === 'application/vnd.google-apps.presentation'
-        ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-        : 'application/pdf';
+    let exportMime = 'application/pdf';
+    let nameSuffix = '.pdf';
+    
+    if (mimeType === 'application/vnd.google-apps.spreadsheet') {
+      exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      nameSuffix = '.xlsx';
+    } else if (mimeType === 'application/vnd.google-apps.presentation') {
+      exportMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      nameSuffix = '.pptx';
+    }
+
+    const meta = await drive.files.get({ fileId, fields: 'name' });
     const res = await drive.files.export({ fileId, mimeType: exportMime }, { responseType: 'arraybuffer' });
-    return { buffer: Buffer.from(res.data as ArrayBuffer), mime: exportMime, name: undefined };
+    return { buffer: Buffer.from(res.data as ArrayBuffer), mime: exportMime, name: `${meta.data.name}${nameSuffix}` };
   }
 
+  // Binary files (PDF, Docx, Images) download normally
   const meta = await drive.files.get({ fileId, fields: 'name' });
   const res = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'arraybuffer' });
   return { buffer: Buffer.from(res.data as ArrayBuffer), mime: mimeType, name: meta.data.name };

@@ -23,6 +23,7 @@ export function ProjectChatClient({
   const [sending, setSending] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [generalModal, setGeneralModal] = useState<{ q: string, loading: boolean } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -123,7 +124,18 @@ export function ProjectChatClient({
               <button onClick={() => setShowModal(true)} className="px-5 py-2.5 rounded-xl bg-gold-500 text-black text-xs font-bold">افزودن فایل</button>
             </div>
           )}
-          {messages.map(m => <ProjectMessageRow key={m.id} message={m} />)}
+          {messages.map(m => (
+            <div key={m.id}>
+              <ProjectMessageRow message={m} />
+              {m.content.includes('این سوال در اسناد پروژه یافت نشد') && (
+                <div className="flex justify-end mt-1 pr-2">
+                  <button onClick={() => fetchGeneralAnswer(messages[messages.findIndex(x => x.id === m.id) - 1]?.content || '')} className="text-[11px] text-brand-cobalt hover:underline">
+                    مشاهده پاسخ عمومی Gemini 🌐
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
           {sending && (
             <div className="flex justify-end">
               <div className="bg-brand-cobalt text-white rounded-2xl px-3 py-2 text-xs flex items-center gap-2">
@@ -156,6 +168,26 @@ export function ProjectChatClient({
           </div>
         </div>
       </main>
+
+      
+      {generalModal && (
+        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setGeneralModal(null)} />
+          <div className="relative w-full max-w-md bg-white dark:bg-[#171717] rounded-3xl p-6 shadow-2xl">
+            <h3 className="text-sm font-bold mb-4">پاسخ عمومی Gemini</h3>
+            <p className="text-xs text-neutral-500 mb-4">{generalModal.q}</p>
+            {generalModal.loading ? (
+              <div className="flex justify-center py-4"><Loader2 className="w-6 h-6 animate-spin text-brand-cobalt" /></div>
+            ) : (
+              <div className="text-sm leading-relaxed whitespace-pre-wrap max-h-[60vh] overflow-y-auto">
+                {/* The answer is automatically added to the chat via API, but we can also show a confirmation here */}
+                پاسخ به چت شما اضافه شد. لطفاً پنجره را ببندید.
+              </div>
+            )}
+            <button onClick={() => setGeneralModal(null)} className="mt-6 w-full py-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-xs font-bold">بستن</button>
+          </div>
+        </div>
+      )}
 
       {showModal && (
         <AddFileModal
