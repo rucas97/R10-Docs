@@ -1,7 +1,7 @@
 'use client';
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Loader2, FolderKanban, ChevronDown, Menu, X } from 'lucide-react';
+import { ArrowRight, Loader2, FolderKanban, ChevronDown, Menu, X, Send } from 'lucide-react';
 import { ProjectSidebar, type ProjectFile } from './ProjectSidebar';
 import { AddFileModal } from './AddFileModal';
 import { ProjectMessageRow, type PMsg } from './ProjectMessage';
