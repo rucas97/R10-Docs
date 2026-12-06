@@ -62,6 +62,14 @@ export function AddFileModal({
 
       const tokenRes = await fetch(`/api/projects/google-drive/get-access-token?project_id=${projectId}`);
       const tokenData = await tokenRes.json();
+      
+      if (tokenData.disconnected) {
+        setDriveConnected(false);
+        setPickerLoading(false);
+        await connectDrive(); // Auto-trigger OAuth flow
+        return;
+      }
+      
       if (!tokenRes.ok || !tokenData.access_token) {
         throw new Error(tokenData.error || 'عدم دریافت توکن دسترسی — لطفاً دوباره متصل شوید.');
       }
