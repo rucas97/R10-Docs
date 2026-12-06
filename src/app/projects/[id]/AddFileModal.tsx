@@ -70,6 +70,7 @@ export function AddFileModal({
         .addView(google.picker.ViewId.DOCS)
         .setOAuthToken(tokenData.access_token)
         .setDeveloperKey(apiKey)
+        .setScopes(["https://www.googleapis.com/auth/drive.file"])
         .setCallback(async (data: any) => {
           if (data.action === google.picker.Action.PICKED) {
             const file = data.docs[0];
