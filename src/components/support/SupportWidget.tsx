@@ -88,7 +88,7 @@ export function SupportWidget() {
   return (
     <>
       {isOpen && (
-        <div className="fixed z-[9998] bottom-24 left-4 sm:bottom-24 sm:left-6 w-[calc(100vw-2rem)] sm:w-[440px] h-[85vh] sm:h-[640px] max-h-[85vh] flex flex-col bg-white dark:bg-[#171717] border border-neutral-200 dark:border-neutral-700 rounded-3xl shadow-2xl overflow-hidden" dir="rtl">
+        <div className="fixed z-[9998] bottom-24 left-4 sm:bottom-24 sm:left-6 w-[calc(100vw-2rem)] sm:w-[440px] h-[calc(100vh-8rem)] sm:h-[600px] sm:max-h-[80vh] flex flex-col bg-white dark:bg-[#171717] border border-neutral-200 dark:border-neutral-700 rounded-3xl shadow-2xl overflow-hidden" dir="rtl">
           <div className="flex items-center justify-between p-4 border-b border-neutral-200 dark:border-neutral-800 bg-brand-cobalt dark:bg-brand-blue text-white shrink-0">
             <div className="flex items-center gap-2">
               <MessageCircle className="w-5 h-5" />
