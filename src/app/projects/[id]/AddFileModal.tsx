@@ -79,7 +79,7 @@ export function AddFileModal({
               const res = await fetch(`/api/projects/${projectId}/drive/import`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ fileId: file.id, fileName: file.name, mimeType: file.mimeType }),
+                body: JSON.stringify({ fileId: file.id, fileName: file.name, mimeType: file.mimeType, accessToken: tokenData.access_token }),
               });
               const result = await res.json();
               if (!res.ok) throw new Error(result.error || 'دریافت ناموفق');

@@ -26,42 +26,65 @@ export async function getDriveAuth(refreshToken: string) {
   return oauth;
 }
 
-export async function downloadDriveFile(refreshToken: string, fileId: string, mimeType: string) {
-  const auth = await getDriveAuth(refreshToken);
-  const drive = driveClient(auth);
+// New function to download using the temporary access token from the Picker
+export async function downloadDriveFileWithToken(accessToken: string, fileId: string, mimeType: string) {
+  const oauth = makeOAuthClient();
+  oauth.setCredentials({ access_token: accessToken });
+  const drive = driveClient(oauth);
+
+  let targetId = fileId;
+  let targetMime = mimeType;
+  let targetName = undefined;
 
   try {
-    // Handle Google Workspace files (Docs, Sheets, Slides)
-    const isGoogleDoc = mimeType.startsWith('application/vnd.google-apps.') && mimeType !== 'application/vnd.google-apps.folder';
+    // 1. Fetch metadata to resolve shortcuts and get the real name
+    const meta = await drive.files.get({
+      fileId: targetId,
+      fields: 'name, mimeType, shortcutDetails',
+      supportsAllDrives: true,
+    });
+
+    targetName = meta.data.name || undefined;
+
+    // 2. Handle Shortcuts
+    if (meta.data.mimeType === 'application/vnd.google-apps.shortcut' && meta.data.shortcutDetails) {
+      targetId = meta.data.shortcutDetails.targetId!;
+      targetMime = meta.data.shortcutDetails.targetMimeType!;
+    } else {
+      targetMime = meta.data.mimeType || mimeType;
+    }
+
+    // 3. Handle Google Workspace files (Docs, Sheets, Slides)
+    const isGoogleDoc = targetMime.startsWith('application/vnd.google-apps.') && targetMime !== 'application/vnd.google-apps.folder';
 
     if (isGoogleDoc) {
       let exportMime = 'application/pdf';
       let nameSuffix = '.pdf';
       
-      if (mimeType === 'application/vnd.google-apps.spreadsheet') {
+      if (targetMime === 'application/vnd.google-apps.spreadsheet') {
         exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
         nameSuffix = '.xlsx';
-      } else if (mimeType === 'application/vnd.google-apps.presentation') {
+      } else if (targetMime === 'application/vnd.google-apps.presentation') {
         exportMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
         nameSuffix = '.pptx';
-      } else if (mimeType === 'application/vnd.google-apps.document') {
+      } else if (targetMime === 'application/vnd.google-apps.document') {
         exportMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
         nameSuffix = '.docx';
       }
 
       const res = await drive.files.export(
-        { fileId: fileId, mimeType: exportMime },
+        { fileId: targetId, mimeType: exportMime },
         { responseType: 'arraybuffer' }
       );
-      return { buffer: Buffer.from(res.data as ArrayBuffer), mime: exportMime, name: 'document' + nameSuffix };
+      return { buffer: Buffer.from(res.data as ArrayBuffer), mime: exportMime, name: (targetName || 'document') + nameSuffix };
     }
 
-    // Download binary files (PDFs, Images, MS Office, etc.)
+    // 4. Download binary files (Images, PDFs, MS Office, etc.)
     const res = await drive.files.get(
-      { fileId: fileId, alt: 'media' },
+      { fileId: targetId, alt: 'media', supportsAllDrives: true },
       { responseType: 'arraybuffer' }
     );
-    return { buffer: Buffer.from(res.data as ArrayBuffer), mime: mimeType, name: undefined };
+    return { buffer: Buffer.from(res.data as ArrayBuffer), mime: targetMime, name: targetName };
   } catch (e: any) {
     console.error('[drive] download error', e.response?.data || e.message);
     throw new Error(e.response?.data?.error?.message || e.message || 'خطا در دانلود فایل از گوگل');

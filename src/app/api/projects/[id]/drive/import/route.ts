@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServer } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
-import { downloadDriveFile } from '@/lib/google-drive';
+import { downloadDriveFileWithToken } from '@/lib/google-drive';
 import { extractText } from '@/lib/extract';
 import { geminiSummarizeFile, geminiSummarizeImage, geminiProjectSummary } from '@/lib/gemini';
 
@@ -16,22 +16,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const { data: { user } } = await supa.auth.getUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { fileId, fileName, mimeType } = await req.json();
-    if (!fileId) return NextResponse.json({ error: 'fileId required' }, { status: 400 });
+    const { fileId, fileName, mimeType, accessToken } = await req.json();
+    if (!fileId || !accessToken) return NextResponse.json({ error: 'fileId and accessToken required' }, { status: 400 });
 
     const admin = createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-    
-    // Verify project exists and belongs to user
     const { data: proj } = await admin.from('projects').select('id').eq('id', projectId).eq('user_id', user.id).maybeSingle();
     if (!proj) return NextResponse.json({ error: 'پروژه یافت نشد' }, { status: 404 });
 
-    const { data: tok } = await admin.from('project_drive_tokens')
-      .select('refresh_token').eq('project_id', projectId).eq('user_id', user.id).maybeSingle();
-    if (!tok?.refresh_token) return NextResponse.json({ error: 'اتصال به درایو منقضی شده. لطفاً دوباره متصل شوید.' }, { status: 400 });
-
     let downloadRes;
     try {
-      downloadRes = await downloadDriveFile(tok.refresh_token, fileId, mimeType || 'application/octet-stream');
+      // Use the accessToken from the Picker instead of the refresh token
+      downloadRes = await downloadDriveFileWithToken(accessToken, fileId, mimeType || 'application/octet-stream');
     } catch (err: any) {
       console.error('[Drive Import] Google API Error:', err.message);
       return NextResponse.json({ error: `خطای گوگل: ${err.message}` }, { status: 500 });
