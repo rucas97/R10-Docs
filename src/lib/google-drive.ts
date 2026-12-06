@@ -18,8 +18,8 @@ export function driveClient(auth: any) {
   return google.drive({ version: 'v3', auth });
 }
 
-// Use the broadest scope for the download fallback
-export const DRIVE_SCOPE = ['https://www.googleapis.com/auth/drive'];
+// FORCED drive.readonly scope
+export const DRIVE_SCOPE = ['https://www.googleapis.com/auth/drive.readonly'];
 
 export async function getDriveAuth(refreshToken: string) {
   const oauth = makeOAuthClient();
@@ -37,16 +37,14 @@ export async function downloadDriveFileWithToken(accessToken: string, fileId: st
   let targetName = undefined;
 
   try {
-    // 1. Fetch metadata with Shared Drive support
     const meta = await drive.files.get({
       fileId: targetId,
       fields: 'name, mimeType, shortcutDetails',
-      supportsAllDrives: true, // Critical for Shared Drives
+      supportsAllDrives: true,
     });
 
     targetName = meta.data.name || undefined;
 
-    // 2. Handle Shortcuts
     if (meta.data.mimeType === 'application/vnd.google-apps.shortcut' && meta.data.shortcutDetails) {
       targetId = meta.data.shortcutDetails.targetId!;
       targetMime = meta.data.shortcutDetails.targetMimeType!;
@@ -54,7 +52,6 @@ export async function downloadDriveFileWithToken(accessToken: string, fileId: st
       targetMime = meta.data.mimeType || mimeType;
     }
 
-    // 3. Handle Google Workspace files (Docs, Sheets, Slides)
     const isGoogleDoc = targetMime.startsWith('application/vnd.google-apps.') && targetMime !== 'application/vnd.google-apps.folder';
 
     if (isGoogleDoc) {
@@ -79,23 +76,13 @@ export async function downloadDriveFileWithToken(accessToken: string, fileId: st
       return { buffer: Buffer.from(res.data as ArrayBuffer), mime: exportMime, name: (targetName || 'document') + nameSuffix };
     }
 
-    // 4. Download binary files with Shared Drive support
     const res = await drive.files.get(
-      { fileId: targetId, alt: 'media', supportsAllDrives: true }, // Critical for Shared Drives
+      { fileId: targetId, alt: 'media', supportsAllDrives: true },
       { responseType: 'arraybuffer' }
     );
     return { buffer: Buffer.from(res.data as ArrayBuffer), mime: targetMime, name: targetName };
   } catch (e: any) {
-    console.error('[drive] download error (scope drive.file):', e.response?.data || e.message);
-    
-    // FALLBACK: If drive.file fails, try using the refresh token which has the broader 'drive' scope
-    try {
-      console.warn('[drive] Falling back to refresh token with broader scope...');
-      // This assumes you have the refresh token stored in Supabase from the initial connection
-      // We would need to fetch it here. For now, throw the original error to avoid breaking the flow.
-      throw new Error(`File not found: ${fileId}. The file may be in a Shared Drive or requires broader permissions. Original error: ${e.message}`);
-    } catch (fallbackErr: any) {
-      throw new Error(e.response?.data?.error?.message || e.message || 'خطا در دانلود فایل از گوگل');
-    }
+    console.error('[drive] download error:', e.response?.data || e.message);
+    throw new Error(e.response?.data?.error?.message || e.message || 'خطا در دانلود فایل از گوگل');
   }
 }
