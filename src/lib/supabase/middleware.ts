@@ -22,12 +22,8 @@ export async function updateSession(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
 
-  // 1. Admin Login Route is PUBLIC
-  if (path === '/admin/login') {
-    return supabaseResponse;
-  }
+  if (path === '/admin/login') return supabaseResponse;
 
-  // 2. Protect other Admin routes
   if (path.startsWith('/admin')) {
     const adminSession = request.cookies.get('admin_session');
     if (!adminSession) {
@@ -37,15 +33,20 @@ export async function updateSession(request: NextRequest) {
     }
   }
 
-  // 3. Protect User Routes
-  if (!user && (path === '/chat' || path.startsWith('/chat/') || path === '/support' || path.startsWith('/support/'))) {
+  if (!user && (path === '/chat' || path.startsWith('/chat/') || path === '/support' || path.startsWith('/support/') || path === '/projects' || path.startsWith('/projects/'))) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = '/login';
     redirectUrl.searchParams.set('next', path);
     return NextResponse.redirect(redirectUrl);
   }
 
-  // 4. Redirect logged in users away from login
+  // Fast server-side redirect for logged-in users hitting the landing page
+  if (user && path === '/') {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = '/chat';
+    return NextResponse.redirect(redirectUrl);
+  }
+
   if (user && path === '/login') {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = '/chat';
